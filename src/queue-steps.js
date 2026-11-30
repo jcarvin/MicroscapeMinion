@@ -39,7 +39,7 @@ export function activityQueueStepFromGoalPlan({
   const stop = {
     kind: 'items',
     itemId: goal.itemId,
-    goal: goalPlan.achievableTarget ?? goal.targetCount,
+    goal: (goalPlan.achievableTarget > 0 ? goalPlan.achievableTarget : goal.targetCount),
     op: 'gte',
   };
 
@@ -72,7 +72,7 @@ export function buildActivityQueueSteps({
       skippedGoals.push({ goal, reason: 'completed' });
       continue;
     }
-    if (goalPlan.pending) {
+    if (goalPlan.pending && !goal.activityId) {
       skippedGoals.push({ goal, reason: 'pending' });
       continue;
     }

@@ -923,6 +923,7 @@ function normalizeGoals(goals) {
       ...(maxCraftable ? { maxCraftable: true } : {}),
       ...(sourceMode ? { sourceMode } : {}),
       ...(goal.completed === true ? { completed: true } : {}),
+      ...(goal.activityId ? { activityId: goal.activityId } : {}),
     }];
   });
 }

@@ -101,6 +101,10 @@ Microscape Minion will appear in your extensions list and remain installed perma
 <details>
 <summary>Release notes</summary>
 
+### v0.1.40
+
+- Fix: **Build Plan queue now correctly uses bulk fill activities and includes assemble steps.** `normalizeGoals` now preserves the `activityId` set by the build plan, so the bulk fill variant (e.g. `gather-water-10`) chosen by `splitFillStepsForRemainder` is no longer silently dropped. Queue steps for activities the planner marks as pending (such as `assemble-apple-pie` for Uncooked Apple Pie when ingredients are limited) are no longer skipped when the goal has an explicitly-set `activityId`; the stop condition uses `goal.targetCount` rather than the planner's `achievableTarget` (which could be 0) in those cases.
+
 ### v0.1.39
 
 - Fix: **Goal tracker no longer falsely checks off duplicate same-item goals simultaneously.** When a build plan creates multiple goals for the same item (e.g. two "Water Bucket x500" batches interleaved with Dough), the second batch's goal is now deferred until the next detection cycle. By then the game has consumed the first batch's inventory, so the second goal correctly stays active until its own batch runs.
