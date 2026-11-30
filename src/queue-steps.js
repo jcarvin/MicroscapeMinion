@@ -35,7 +35,7 @@ export function activityQueueStepFromGoalPlan({
   activityId,
 }) {
   const isCombat = Boolean(activityDefinition?.mob);
-  const resolvedActivityId = activityId ?? goalPlan.activityId;
+  const resolvedActivityId = activityId ?? goal.activityId ?? goalPlan.activityId;
   const stop = {
     kind: 'items',
     itemId: goal.itemId,
