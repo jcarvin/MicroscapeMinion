@@ -199,7 +199,14 @@ export default function useGoalRows(goalItems, goalStatuses) {
       const rootStep = planRows[planRows.length - 1];
       const newTarget = Number(rootStep.targetCount);
       if (Number.isSafeInteger(newTarget) && newTarget > 0) {
-        result[targetIndex] = { ...result[targetIndex], targetValue: String(newTarget) };
+        result[targetIndex] = {
+          ...result[targetIndex],
+          targetValue: String(newTarget),
+          // Preserve activityId from the plan so the stop condition uses
+          // goal.targetCount rather than the planner's achievableTarget,
+          // which reflects current inventory (not the full plan target).
+          ...(rootStep.activityId ? { activityId: rootStep.activityId } : {}),
+        };
       }
 
       // Splice dependency steps in plan order immediately before the target row.

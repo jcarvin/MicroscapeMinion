@@ -117,6 +117,13 @@ export default function GoalSection({
     const planSteps = flattenTree(tree);
     const batchedSteps = batchPlanForReceptacles(planSteps, activityDefs, ownedCounts ?? {});
     const splitSteps = splitFillStepsForRemainder(batchedSteps, activityDefs, liveActivityIds);
+    console.log('[Minion] PLAN PIPELINE RESULT — paste this in the chat:');
+    console.log(JSON.stringify({
+      liveActivityIdCount: (liveActivityIds ?? []).length,
+      planSteps,
+      batchedSteps,
+      splitSteps,
+    }, null, 2));
     insertGoalsForPlan(row.id, splitSteps);
     setBuildPlanRow(null);
     resetOverrides();

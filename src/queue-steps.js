@@ -48,6 +48,14 @@ export function activityQueueStepFromGoalPlan({
     op: 'gte',
   };
 
+  console.log('[Minion] queue-step:', goal.itemId, {
+    goalActivityId: goal.activityId ?? null,
+    goalTargetCount: goal.targetCount,
+    achievableTarget: goalPlan.achievableTarget,
+    stopGoal: stop.goal,
+    resolvedActivityId,
+  });
+
   if (isCombat) {
     return { type: 'combat', zone: zoneId, combatSkill: skillId, activity: resolvedActivityId, stop };
   }
