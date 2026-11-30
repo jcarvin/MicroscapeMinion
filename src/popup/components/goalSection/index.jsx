@@ -116,7 +116,7 @@ export default function GoalSection({
     });
     const planSteps = flattenTree(tree);
     const batchedSteps = batchPlanForReceptacles(planSteps, activityDefs, ownedCounts ?? {});
-    const splitSteps = splitFillStepsForRemainder(batchedSteps, activityDefs);
+    const splitSteps = splitFillStepsForRemainder(batchedSteps, activityDefs, liveActivityIds);
     insertGoalsForPlan(row.id, splitSteps);
     setBuildPlanRow(null);
     resetOverrides();

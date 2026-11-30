@@ -339,12 +339,17 @@ export function detectReceptacles(activityDefs) {
     const [emptyId, emptyChange] = inputs[0];
     const [filledId, filledChange] = outputs[0];
     if (emptyId === filledId) continue;
-    fillPairs.set(emptyId, {
-      filledId,
-      fillActivityId: activityId,
-      cycleConsumed: -emptyChange,
-      cycleProduced: filledChange,
-    });
+    // Prefer the unit fill (cycleProduced=1) over bulk variants so the stored
+    // fillActivityId matches what the dependency tree picks for live-only defs.
+    const existing = fillPairs.get(emptyId);
+    if (!existing || filledChange < existing.cycleProduced) {
+      fillPairs.set(emptyId, {
+        filledId,
+        fillActivityId: activityId,
+        cycleConsumed: -emptyChange,
+        cycleProduced: filledChange,
+      });
+    }
   }
 
   const confirmed = new Map();
@@ -376,8 +381,11 @@ export function collectReceptacleWarnings(activityDefs, ownedCounts, planSteps) 
   const usedEmptyIds = new Set();
   for (const step of planSteps) {
     if (!step.activityId) continue;
-    for (const [emptyId, { fillActivityId }] of receptacles) {
-      if (step.activityId === fillActivityId) usedEmptyIds.add(emptyId);
+    const stepChanges = (activityDefs ?? {})[step.activityId]?.inventoryChanges ?? {};
+    for (const [emptyId, { filledId }] of receptacles) {
+      if ((stepChanges[emptyId] ?? 0) < 0 && (stepChanges[filledId] ?? 0) > 0) {
+        usedEmptyIds.add(emptyId);
+      }
     }
   }
 
@@ -399,7 +407,11 @@ export function collectReceptacleWarnings(activityDefs, ownedCounts, planSteps) 
 
 // Groups fill activities by filledId, finding unit (cycleSize=1) and bulk
 // (cycleSize>1) variants that share the same empty→filled pair.
-function findFillVariantsByFilledId(activityDefs) {
+function findFillVariantsByFilledId(activityDefs, liveActivityIds) {
+  const liveSet = liveActivityIds instanceof Set ? liveActivityIds
+    : Array.isArray(liveActivityIds) && liveActivityIds.length > 0
+      ? new Set(liveActivityIds) : null;
+
   const byEmptyId = new Map();
   for (const [activityId, def] of Object.entries(activityDefs ?? {})) {
     const changes = def.inventoryChanges ?? {};
@@ -417,7 +429,12 @@ function findFillVariantsByFilledId(activityDefs) {
   const result = new Map();
   for (const [, { filledId, variants }] of byEmptyId) {
     const unit = variants.find((v) => v.cycleProduced === 1) ?? null;
-    const bulkCandidates = variants.filter((v) => v.cycleProduced > 1);
+    // Only use bulk variants that the live game supports; bundled-only bulk
+    // activities (e.g. gather-water-10 when the game has no such action) must
+    // not be queued — the game would reject or silently ignore them.
+    const bulkCandidates = variants.filter(
+      (v) => v.cycleProduced > 1 && (liveSet === null || liveSet.has(v.activityId))
+    );
     if (!unit || bulkCandidates.length === 0) continue;
     const bulk = bulkCandidates.reduce((a, b) => (b.cycleProduced > a.cycleProduced ? b : a));
     result.set(filledId, { unit, bulk });
@@ -431,8 +448,8 @@ function findFillVariantsByFilledId(activityDefs) {
 //
 // Example: 502 waterBuckets → gather-water-10 stops at 500, gather-water stops at 502.
 // Also upgrades exact-multiple unit fill steps to their bulk counterpart.
-export function splitFillStepsForRemainder(steps, activityDefs) {
-  const variantsByFilledId = findFillVariantsByFilledId(activityDefs ?? {});
+export function splitFillStepsForRemainder(steps, activityDefs, liveActivityIds) {
+  const variantsByFilledId = findFillVariantsByFilledId(activityDefs ?? {}, liveActivityIds);
   if (variantsByFilledId.size === 0) return steps;
 
   const result = [];
@@ -485,11 +502,15 @@ export function batchPlanForReceptacles(steps, activityDefs, ownedCounts) {
   while (i < steps.length) {
     const step = steps[i];
     const rec = step.activityId ? filledToReceptacle.get(step.itemId) : null;
-    const isFillStep = rec && step.activityId === rec.fillActivityId && step.sourceMode === 'craft';
+    const stepChanges = rec ? ((activityDefs ?? {})[step.activityId]?.inventoryChanges ?? {}) : {};
+    const isFillStep = rec && step.sourceMode === 'craft' &&
+      (stepChanges[rec.emptyId] ?? 0) < 0 && (stepChanges[rec.filledId] ?? 0) > 0;
 
     if (isFillStep && i + 1 < steps.length) {
       const nextStep = steps[i + 1];
-      const { emptyId, filledId, cycleConsumed, cycleProduced } = rec;
+      const { emptyId, filledId } = rec;
+      const cycleConsumed = -(stepChanges[emptyId] ?? 0);
+      const cycleProduced = stepChanges[filledId] ?? 0;
       const nextDef = (activityDefs ?? {})[nextStep.activityId];
       const isConsumer = nextDef &&
         (nextDef.inventoryChanges?.[filledId] ?? 0) < 0 &&
