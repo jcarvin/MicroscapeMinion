@@ -39,7 +39,12 @@ export function activityQueueStepFromGoalPlan({
   const stop = {
     kind: 'items',
     itemId: goal.itemId,
-    goal: (goalPlan.achievableTarget > 0 ? goalPlan.achievableTarget : goal.targetCount),
+    // Build-plan goals have an explicit activityId and a carefully-computed
+    // targetCount from the dependency tree; ignore the planner's achievableTarget
+    // (which reflects current inventory, not the full plan target).
+    goal: goal.activityId
+      ? goal.targetCount
+      : (goalPlan.achievableTarget > 0 ? goalPlan.achievableTarget : goal.targetCount),
     op: 'gte',
   };
 

@@ -101,6 +101,10 @@ Microscape Minion will appear in your extensions list and remain installed perma
 <details>
 <summary>Release notes</summary>
 
+### v0.1.41
+
+- Fix: **Build plan queue stop conditions and bulk fill detection now work correctly regardless of live activity IDs.** `activityQueueStepFromGoalPlan` now uses `goal.targetCount` for all build-plan steps (identified by an explicit `activityId`) instead of the planner's `achievableTarget`, which could be as low as 1 when ingredients haven't been purchased yet (e.g. apple pie showing "≥ 1" instead of "≥ 500"). `splitFillStepsForRemainder` now detects fill steps by `inventoryChanges` rather than activity ID string comparison, so live activity IDs (which may differ from bundled def names) are correctly recognised and upgraded to their bulk variant. Live unit fill activities are also preferred over bundled-only ones for the remainder step, ensuring the queued activity is one the game accepts.
+
 ### v0.1.40
 
 - Fix: **Build Plan queue now correctly uses bulk fill activities and includes assemble steps.** `normalizeGoals` now preserves the `activityId` set by the build plan, so the bulk fill variant (e.g. `gather-water-10`) chosen by `splitFillStepsForRemainder` is no longer silently dropped. Queue steps for activities the planner marks as pending (such as `assemble-apple-pie` for Uncooked Apple Pie when ingredients are limited) are no longer skipped when the goal has an explicitly-set `activityId`; the stop condition uses `goal.targetCount` rather than the planner's `achievableTarget` (which could be 0) in those cases.

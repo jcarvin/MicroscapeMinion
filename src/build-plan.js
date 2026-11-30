@@ -427,8 +427,11 @@ function findFillVariantsByFilledId(activityDefs, liveActivityIds) {
   }
 
   const result = new Map();
-  for (const [, { filledId, variants }] of byEmptyId) {
-    const unit = variants.find((v) => v.cycleProduced === 1) ?? null;
+  for (const [emptyId, { filledId, variants }] of byEmptyId) {
+    // Prefer a live unit over a bundled-only unit so the remainder step uses an
+    // activity ID the game actually accepts.
+    const liveUnit = variants.find((v) => v.cycleProduced === 1 && (liveSet === null || liveSet.has(v.activityId)));
+    const unit = liveUnit ?? variants.find((v) => v.cycleProduced === 1) ?? null;
     // Only use bulk variants that the live game supports; bundled-only bulk
     // activities (e.g. gather-water-10 when the game has no such action) must
     // not be queued — the game would reject or silently ignore them.
@@ -437,7 +440,7 @@ function findFillVariantsByFilledId(activityDefs, liveActivityIds) {
     );
     if (!unit || bulkCandidates.length === 0) continue;
     const bulk = bulkCandidates.reduce((a, b) => (b.cycleProduced > a.cycleProduced ? b : a));
-    result.set(filledId, { unit, bulk });
+    result.set(filledId, { unit, bulk, emptyId });
   }
   return result;
 }
@@ -452,14 +455,31 @@ export function splitFillStepsForRemainder(steps, activityDefs, liveActivityIds)
   const variantsByFilledId = findFillVariantsByFilledId(activityDefs ?? {}, liveActivityIds);
   if (variantsByFilledId.size === 0) return steps;
 
+  console.log('[Minion] fill variants found:', Object.fromEntries(
+    [...variantsByFilledId.entries()].map(([k, v]) => [k, {
+      emptyId: v.emptyId,
+      unit: v.unit.activityId,
+      bulk: v.bulk.activityId,
+      bulkCycleSize: v.bulk.cycleProduced,
+    }])
+  ));
+
   const result = [];
   for (const step of steps) {
     if (!step.activityId) { result.push(step); continue; }
     const info = variantsByFilledId.get(step.itemId);
     if (!info) { result.push(step); continue; }
 
-    const { unit, bulk } = info;
-    const isFillStep = step.activityId === unit.activityId || step.activityId === bulk.activityId;
+    const { unit, bulk, emptyId } = info;
+    // Use inventoryChanges to identify fill steps rather than activityId
+    // comparison — the live game's activity IDs may differ from bundled defs.
+    const stepChanges = (activityDefs ?? {})[step.activityId]?.inventoryChanges ?? {};
+    const isFillStep = (stepChanges[emptyId] ?? 0) < 0 && (stepChanges[step.itemId] ?? 0) > 0;
+
+    console.log('[Minion] fill-split check:', step.activityId, '→ itemId', step.itemId,
+      '| isFillStep', isFillStep, '| emptyId', emptyId,
+      '| stepChanges', JSON.stringify(stepChanges));
+
     if (!isFillStep) { result.push(step); continue; }
 
     const { targetCount } = step;
