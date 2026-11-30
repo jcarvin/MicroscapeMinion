@@ -35,13 +35,26 @@ export function activityQueueStepFromGoalPlan({
   activityId,
 }) {
   const isCombat = Boolean(activityDefinition?.mob);
-  const resolvedActivityId = activityId ?? goalPlan.activityId;
+  const resolvedActivityId = activityId ?? goal.activityId ?? goalPlan.activityId;
   const stop = {
     kind: 'items',
     itemId: goal.itemId,
-    goal: goalPlan.achievableTarget ?? goal.targetCount,
+    // Build-plan goals have an explicit activityId and a carefully-computed
+    // targetCount from the dependency tree; ignore the planner's achievableTarget
+    // (which reflects current inventory, not the full plan target).
+    goal: goal.activityId
+      ? goal.targetCount
+      : (goalPlan.achievableTarget > 0 ? goalPlan.achievableTarget : goal.targetCount),
     op: 'gte',
   };
+
+  console.log('[Minion] queue-step:', goal.itemId, {
+    goalActivityId: goal.activityId ?? null,
+    goalTargetCount: goal.targetCount,
+    achievableTarget: goalPlan.achievableTarget,
+    stopGoal: stop.goal,
+    resolvedActivityId,
+  });
 
   if (isCombat) {
     return { type: 'combat', zone: zoneId, combatSkill: skillId, activity: resolvedActivityId, stop };
@@ -64,7 +77,7 @@ export function buildActivityQueueSteps({
   const skippedGoals = [];
 
   for (const { goal, planning: goalPlan } of goalStatuses ?? []) {
-    if (!goalPlan?.activityId) {
+    if (!goal.activityId && !goalPlan?.activityId) {
       skippedGoals.push({ goal, reason: 'no-activity' });
       continue;
     }
@@ -72,7 +85,7 @@ export function buildActivityQueueSteps({
       skippedGoals.push({ goal, reason: 'completed' });
       continue;
     }
-    if (goalPlan.pending) {
+    if (goalPlan.pending && !goal.activityId) {
       skippedGoals.push({ goal, reason: 'pending' });
       continue;
     }
@@ -134,7 +147,7 @@ export function buildActivityQueueSteps({
       continue;
     }
 
-    const activityId = goalPlan.activityId;
+    const activityId = goal.activityId ?? goalPlan.activityId;
     const activityDefinition = activityDefs?.[activityId] ?? null;
 
     if (activityDefinition?.singleExecution) {
@@ -154,7 +167,7 @@ export function buildActivityQueueSteps({
 
     let zoneCandidates;
     if (!entityId) {
-      // No entity means no zone data for this activity.
+      // Zone-agnostic: activity has no entity requirement and can run anywhere.
       zoneCandidates = [];
     } else {
       zoneCandidates = findZoneCandidatesForEntity({
@@ -184,13 +197,21 @@ export function buildActivityQueueSteps({
       // Zone data not loaded yet — fall through as unresolved with empty candidates.
     }
 
-    const { zoneId, resolutionSource } = resolveZoneForActivity({
+    let { zoneId, resolutionSource } = resolveZoneForActivity({
       entityId,
       activityId,
       currentZoneId,
       learnedZonePreferences,
       zoneCandidates,
     });
+
+    // Zone-agnostic activities (no entity) default to the player's current zone
+    // when no learned preference resolves them. This avoids blocking the queue
+    // modal for activities that the game can run at any location.
+    if (!entityId && zoneId === null && currentZoneId) {
+      zoneId = currentZoneId;
+      resolutionSource = 'currentZone';
+    }
 
     steps.push({
       goal,

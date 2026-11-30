@@ -860,6 +860,91 @@ describe('background activity definitions', () => {
     expect(chrome.notifications.create).toHaveBeenCalledTimes(2);
   });
 
+  describe('sequential goal completion for duplicate items', () => {
+    it('defers a later same-item goal when an earlier one completes in the same cycle', async () => {
+      const { __test } = await loadBackground();
+      __test.resetTestState();
+      __test.setTestState({
+        state: {
+          me: {
+            inventory: { waterBucket: 0, dough: 0 },
+            lootBag: {},
+          },
+        },
+      });
+      sendRuntimeMessage({
+        type: 'SET_GOALS',
+        goals: [
+          { id: 'bucket1', itemName: 'Water Bucket', itemId: 'waterBucket', targetCount: 500 },
+          { id: 'dough1', itemName: 'Dough', itemId: 'dough', targetCount: 500 },
+          { id: 'bucket2', itemName: 'Water Bucket', itemId: 'waterBucket', targetCount: 500 },
+        ],
+      });
+
+      // Batch 1 lands — only the first Water Bucket goal should complete.
+      sendServerUpdate({ me: { inventory: { waterBucket: [0, 500] } } });
+      expect(chrome.notifications.create).toHaveBeenCalledTimes(1);
+      expect(chrome.notifications.create.mock.calls[0][1].message).toBe('Water Bucket: 500 / 500');
+    });
+
+    it('completes the second same-item goal after inventory is consumed and refilled', async () => {
+      const { __test } = await loadBackground();
+      __test.resetTestState();
+      __test.setTestState({
+        state: {
+          me: {
+            inventory: { waterBucket: 0, dough: 0 },
+            lootBag: {},
+          },
+        },
+      });
+      sendRuntimeMessage({
+        type: 'SET_GOALS',
+        goals: [
+          { id: 'bucket1', itemName: 'Water Bucket', itemId: 'waterBucket', targetCount: 500 },
+          { id: 'dough1', itemName: 'Dough', itemId: 'dough', targetCount: 500 },
+          { id: 'bucket2', itemName: 'Water Bucket', itemId: 'waterBucket', targetCount: 500 },
+        ],
+      });
+
+      // Batch 1 completes.
+      sendServerUpdate({ me: { inventory: { waterBucket: [0, 500] } } });
+      expect(chrome.notifications.create).toHaveBeenCalledTimes(1);
+
+      // Game consumes buckets for Dough — inventory drops.
+      sendServerUpdate({ me: { inventory: { waterBucket: [500, 50] } } });
+      expect(chrome.notifications.create).toHaveBeenCalledTimes(1); // bucket2 still not done
+
+      // Batch 2 collected — bucket2 goal should now complete.
+      sendServerUpdate({ me: { inventory: { waterBucket: [50, 500] } } });
+      expect(chrome.notifications.create).toHaveBeenCalledTimes(2);
+      expect(chrome.notifications.create.mock.calls[1][1].message).toBe('Water Bucket: 500 / 500');
+    });
+
+    it('does not block goals with distinct item IDs from completing in the same cycle', async () => {
+      const { __test } = await loadBackground();
+      __test.resetTestState();
+      __test.setTestState({
+        state: {
+          me: {
+            inventory: { waterBucket: 0, dough: 0 },
+            lootBag: {},
+          },
+        },
+      });
+      sendRuntimeMessage({
+        type: 'SET_GOALS',
+        goals: [
+          { id: 'bucket1', itemName: 'Water Bucket', itemId: 'waterBucket', targetCount: 500 },
+          { id: 'dough1', itemName: 'Dough', itemId: 'dough', targetCount: 500 },
+        ],
+      });
+
+      sendServerUpdate({ me: { inventory: { waterBucket: [0, 500], dough: [0, 500] } } });
+      expect(chrome.notifications.create).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it('reminds every five minutes while a completed goal activity continues', async () => {
     const { __test } = await loadBackground();
     vi.useFakeTimers();

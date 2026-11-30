@@ -210,6 +210,7 @@ chrome.runtime.onMessage.addListener((msg, sender, respond) => {
         }
       }
       state.ACTIVITY_DEFS = liveDefs;
+      state.LIVE_ACTIVITY_IDS = new Set(Object.keys(msg.defs));
       if (msg.itemTradeability && typeof msg.itemTradeability === 'object') {
         state.ITEM_TRADEABILITY = msg.itemTradeability;
       }
@@ -782,12 +783,22 @@ chrome.alarms.onAlarm.addListener(handleGoalNagAlarm);
 
 function detectGoalReached() {
   const newlyCompleted = [];
-  for (const goal of state.goals) {
+  const completedThisCycle = new Set();
+  for (let i = 0; i < state.goals.length; i++) {
+    const goal = state.goals[i];
     if (goal.maxCraftable && goal.targetCount === 0) continue;
+    // If an earlier goal for the same item is completing this cycle, defer this
+    // one — it represents a later batch and must wait for the earlier batch's
+    // inventory to be consumed by the game before it can correctly complete.
+    const hasEarlierCompletingThisCycle = state.goals
+      .slice(0, i)
+      .some((g) => g.itemId === goal.itemId && completedThisCycle.has(g.id));
+    if (hasEarlierCompletingThisCycle) continue;
     const count = getGoalCount(goal.itemName, goal.itemId);
     if (count === null || count < goal.targetCount) continue;
     if (state.goalNotifiedAt[goal.id]) continue;
     state.goalNotifiedAt[goal.id] = Date.now();
+    completedThisCycle.add(goal.id);
     newlyCompleted.push(goal.id);
     pushGoalNagDebugEvent('goal-completed', {
       goalId: goal.id,
@@ -912,6 +923,7 @@ function normalizeGoals(goals) {
       ...(maxCraftable ? { maxCraftable: true } : {}),
       ...(sourceMode ? { sourceMode } : {}),
       ...(goal.completed === true ? { completed: true } : {}),
+      ...(goal.activityId ? { activityId: goal.activityId } : {}),
     }];
   });
 }
@@ -959,6 +971,7 @@ function refreshGoalPlanning() {
 function resetTestState() {
   state.ACTIVITY_DEFS = {};
   state.BUNDLED_ACTIVITY_DEFS = {};
+  state.LIVE_ACTIVITY_IDS = new Set();
   state.ITEM_TRADEABILITY = {};
   state.ZONE_DATA = {};
   state.ZONE_DEFINITIONS = {};
